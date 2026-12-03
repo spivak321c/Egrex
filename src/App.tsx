@@ -13,7 +13,8 @@ import {
   enrichHoldings,
   fetchServerStatus,
   fetchWalletBalances,
-  getWalletProvider,
+  connectWallet,
+  disconnectWallet,
 } from './lib/api.ts';
 import { analyzePortfolio } from './lib/egressMath.ts';
 import type { AnalyzedHolding, PortfolioAuditResult } from './lib/types.ts';
@@ -39,7 +40,10 @@ export function App() {
   useEffect(() => {
     fetchServerStatus()
       .then((s) => setCoingeckoConfigured(s.coingeckoConfigured))
-      .catch(() => setCoingeckoConfigured(false));
+      .catch((err) => {
+        console.warn('[egress] status check failed:', err);
+        setCoingeckoConfigured(false);
+      });
   }, []);
 
   const runWalletAudit = async (address: string) => {
@@ -73,31 +77,22 @@ export function App() {
   };
 
   const handleConnectWallet = async () => {
-    const provider = getWalletProvider();
-    if (!provider) {
-      setAuditError(
-        'No Solana browser wallet detected (Phantom, Solflare, or Backpack). Paste any wallet address below or click Benchmark.',
-      );
-      setActiveTab('audit');
-      return;
-    }
     try {
-      const res = await provider.connect();
-      const pubkey = res.publicKey.toString();
-      setConnectedWallet(pubkey);
-      await runWalletAudit(pubkey);
+      const { address } = await connectWallet();
+      setConnectedWallet(address);
+      await runWalletAudit(address);
     } catch (err) {
-      setAuditError(err instanceof Error ? err.message : 'Wallet connection rejected');
+      setActiveTab('audit');
+      setAuditError(
+        err instanceof Error
+          ? err.message
+          : 'Wallet connection rejected. Paste any wallet address below or click Benchmark.',
+      );
     }
   };
 
   const handleDisconnectWallet = async () => {
-    const provider = getWalletProvider();
-    try {
-      await provider?.disconnect?.();
-    } catch {
-      // ignore disconnect errors
-    }
+    await disconnectWallet();
     setConnectedWallet(null);
   };
 

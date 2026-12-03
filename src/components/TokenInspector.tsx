@@ -3,6 +3,7 @@ import { X, ArrowUpRight, RefreshCw, AlertTriangle, ShieldCheck, ExternalLink } 
 import type { AnalyzedHolding, JupiterQuoteResponse, PoolSnapshot } from '../lib/types.ts';
 import { ImpactChart } from './ImpactChart.tsx';
 import { CopyAddress } from './CopyAddress.tsx';
+import { VersionedTransaction } from '@solana/web3.js';
 import { fetchJupiterQuote, fetchTokenPools, getWalletProvider, USDC_MINT } from '../lib/api.ts';
 import {
   formatDays,
@@ -119,9 +120,12 @@ export function TokenInspector({
         throw new Error(json.error || 'Failed to build swap transaction');
       }
       const bytes = Uint8Array.from(atob(json.swapTransaction), (c) => c.charCodeAt(0));
+      // Wallets expect a transaction object, not raw bytes
+      const tx = VersionedTransaction.deserialize(bytes);
       setSwapStage('signing');
-      const sent = await provider.signAndSendTransaction(bytes);
-      setTxSig(sent.signature);
+      const sent = await provider.signAndSendTransaction(tx);
+      // Phantom/Backpack return { signature }; Solflare returns the signature string
+      setTxSig(typeof sent === 'string' ? sent : sent.signature);
       setSwapStage('submitted');
     } catch (err) {
       setSwapStage('error');

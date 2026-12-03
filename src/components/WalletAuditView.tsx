@@ -203,9 +203,10 @@ export function WalletAuditView({
 
         {!coingeckoConfigured && (
           <p className="text-xs text-amber-700 dark:text-amber-400">
-            COINGECKO_API_KEY is not set in server environment. Live CoinGecko queries require an
-            Analyst/Demo key in .env; click Benchmark to inspect the deterministic multi-pool
-            solver offline.
+            Live CoinGecko data is unavailable: either COINGECKO_API_KEY is not set in the server
+            environment (set it in your host&apos;s env vars and redeploy; .env is not deployed), or the
+            /api server is not running (static hosting). Click Benchmark to inspect the
+            deterministic multi-pool solver offline.
           </p>
         )}
 

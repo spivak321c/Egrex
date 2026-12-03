@@ -3,10 +3,10 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Egress — Liquidity-Aware Execution & Exit Terminal for Solana Long-Tail Markets",
+  "description": "Egress \u2014 Liquidity-Aware Execution & Exit Terminal for Solana Long-Tail Markets",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "tsx server.ts --prod",
     "build": "vite build",
     "lint": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/egressMath.test.ts"
@@ -15,6 +15,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@solana/web3.js": "^3.2.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",

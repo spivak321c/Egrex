@@ -37,25 +37,105 @@ export interface RawBalance {
 export interface SolanaWalletProvider {
   isPhantom?: boolean;
   isSolflare?: boolean;
-  publicKey?: { toString(): string };
-  connect: () => Promise<{ publicKey: { toString(): string } }>;
+  isBackpack?: boolean;
+  publicKey?: { toString(): string; toBase58?: () => string } | null;
+  // Phantom/Backpack resolve { publicKey }; Solflare (extension) may resolve a boolean or nothing,
+  // so callers must never assume the return value carries the key.
+  connect: (opts?: unknown) => Promise<unknown>;
   disconnect?: () => Promise<void>;
-  signAndSendTransaction?: (tx: unknown) => Promise<{ signature: string }>;
+  signAndSendTransaction?: (tx: unknown) => Promise<{ signature: string } | string>;
 }
 
+type WalletWindow = {
+  solana?: SolanaWalletProvider;
+  phantom?: { solana?: SolanaWalletProvider };
+  solflare?: SolanaWalletProvider;
+  backpack?: SolanaWalletProvider;
+};
+
+let activeProvider: SolanaWalletProvider | null = null;
+
+/** All injected Solana wallets, Solflare first, de-duplicated. */
+export function listWalletProviders(): SolanaWalletProvider[] {
+  if (typeof window === 'undefined') return [];
+  const w = window as unknown as WalletWindow;
+  const candidates: Array<SolanaWalletProvider | undefined> = [
+    w.solflare,
+    w.phantom?.solana,
+    w.backpack,
+    // Generic window.solana is only trusted if it identifies itself as a known wallet
+    w.solana && (w.solana.isPhantom || w.solana.isSolflare || w.solana.isBackpack)
+      ? w.solana
+      : undefined,
+  ];
+  const out: SolanaWalletProvider[] = [];
+  for (const c of candidates) {
+    if (c && typeof c.connect === 'function' && !out.includes(c)) out.push(c);
+  }
+  return out;
+}
+
+/** The wallet the user connected with, otherwise the first detected wallet. */
 export function getWalletProvider(): SolanaWalletProvider | null {
-  if (typeof window === 'undefined') return null;
-  const w = window as unknown as {
-    solana?: SolanaWalletProvider;
-    phantom?: { solana?: SolanaWalletProvider };
-    solflare?: SolanaWalletProvider;
-  };
-  return w.phantom?.solana || w.solana || w.solflare || null;
+  return activeProvider ?? listWalletProviders()[0] ?? null;
+}
+
+function keyToString(k: unknown): string | null {
+  if (!k) return null;
+  const obj = k as { toBase58?: () => string; toString?: () => string };
+  const str = typeof obj.toBase58 === 'function' ? obj.toBase58() : obj.toString?.();
+  return typeof str === 'string' && BASE58_ADDR_RE.test(str) ? str : null;
+}
+
+const BASE58_ADDR_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+/**
+ * Connects to an injected wallet and returns the base58 address.
+ * Handles Solflare's differing connect() return shape by falling back to provider.publicKey.
+ */
+export async function connectWallet(): Promise<{ address: string; provider: SolanaWalletProvider }> {
+  const providers = listWalletProviders();
+  if (providers.length === 0) {
+    throw new Error(
+      'No Solana browser wallet detected (Solflare, Phantom or Backpack). Install/unlock one, or paste a wallet address to audit read-only.',
+    );
+  }
+  let lastErr: unknown = null;
+  for (const provider of providers) {
+    try {
+      const res = (await provider.connect()) as { publicKey?: unknown } | boolean | undefined;
+      const fromResult =
+        res && typeof res === 'object' ? keyToString((res as { publicKey?: unknown }).publicKey) : null;
+      const address = fromResult ?? keyToString(provider.publicKey);
+      if (!address) {
+        throw new Error('Wallet connected but did not return a public key. Unlock it and try again.');
+      }
+      activeProvider = provider;
+      return { address, provider };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Wallet connection rejected');
+}
+
+export async function disconnectWallet(): Promise<void> {
+  const p = activeProvider;
+  activeProvider = null;
+  try {
+    await p?.disconnect?.();
+  } catch {
+    // ignore disconnect errors
+  }
 }
 
 export async function fetchServerStatus(): Promise<ServerStatus> {
   const res = await fetch('/api/status');
-  if (!res.ok) throw new Error('Failed to check server status');
+  const type = res.headers.get('content-type') || '';
+  if (!res.ok || !type.includes('application/json')) {
+    // Typically means the Express server isn't running (static hosting) so /api/* is missing.
+    throw new Error('API server unreachable: /api/status did not return JSON');
+  }
   return res.json();
 }
 
@@ -77,7 +157,7 @@ async function cgFetch<T>(path: string): Promise<T> {
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) {
       throw new Error(
-        'CoinGecko returned unauthorized (401/403). Add a valid COINGECKO_API_KEY in .env.',
+        'CoinGecko returned unauthorized (401/403). Check COINGECKO_API_KEY and COINGECKO_PLAN (pro = Analyst/paid key, demo = free Demo key).',
       );
     }
     if (res.status === 429) {
@@ -410,7 +490,7 @@ export async function fetchJupiterQuote(
   slippageBps = 200,
 ): Promise<JupiterQuoteResponse> {
   const outputMint = inputMint === USDC_MINT ? SOL_MINT : USDC_MINT;
-  const rawAmount = BigInt(Math.max(1, Math.floor(uiAmount * Math.pow(10, Math.min(decimals, 9)))));
+  const rawAmount = BigInt(Math.max(1, Math.floor(uiAmount * Math.pow(10, decimals))));
   const qs = new URLSearchParams({
     inputMint,
     outputMint,

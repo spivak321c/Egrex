@@ -18,6 +18,7 @@ try {
     let val = trimmed.slice(eqIdx + 1).trim();
     const commentIdx = val.indexOf(' #');
     if (commentIdx !== -1) val = val.slice(0, commentIdx).trim();
+    if (/^(['"]).*\1$/.test(val)) val = val.slice(1, -1);
     if (/^[A-Z0-9_]+$/.test(key) && !process.env[key]) {
       process.env[key] = val;
     }
@@ -26,16 +27,27 @@ try {
   // .env optional in container runtime
 }
 
-const COINGECKO_API_KEY = process.env.COINGECKO_API_KEY || '';
-const COINGECKO_PLAN = process.env.COINGECKO_PLAN || (COINGECKO_API_KEY ? 'pro' : 'demo');
+const COINGECKO_API_KEY = (process.env.COINGECKO_API_KEY || '').trim();
+const EXPLICIT_PLAN = (process.env.COINGECKO_PLAN || '').trim().toLowerCase();
 const RPC_URL = process.env.RPC_URL || 'https://api.mainnet-beta.solana.com';
 const PORT = Number(process.env.PORT) || 3000;
 
-const CG_BASE =
-  COINGECKO_PLAN === 'pro'
-    ? 'https://pro-api.coingecko.com/api/v3'
-    : 'https://api.coingecko.com/api/v3';
-const CG_HEADER = COINGECKO_PLAN === 'pro' ? 'x-cg-pro-api-key' : 'x-cg-demo-api-key';
+type CgPlan = 'pro' | 'demo';
+const CG_PLANS: Record<CgPlan, { base: string; header: string }> = {
+  pro: { base: 'https://pro-api.coingecko.com/api/v3', header: 'x-cg-pro-api-key' },
+  demo: { base: 'https://api.coingecko.com/api/v3', header: 'x-cg-demo-api-key' },
+};
+// If COINGECKO_PLAN is unset we don't know whether the key is Analyst (pro) or Demo, so we
+// start with pro and remember the plan that actually works.
+let COINGECKO_PLAN: CgPlan =
+  EXPLICIT_PLAN === 'demo' ? 'demo' : EXPLICIT_PLAN === 'pro' ? 'pro' : COINGECKO_API_KEY ? 'pro' : 'demo';
+const planIsAutoDetected = EXPLICIT_PLAN !== 'demo' && EXPLICIT_PLAN !== 'pro';
+
+async function cgUpstream(subPath: string, plan: CgPlan): Promise<globalThis.Response> {
+  const headers: Record<string, string> = { accept: 'application/json' };
+  if (COINGECKO_API_KEY) headers[CG_PLANS[plan].header] = COINGECKO_API_KEY;
+  return fetch(CG_PLANS[plan].base + subPath, { headers });
+}
 
 const ALLOWED_RPC_METHODS = new Set([
   'getBalance',
@@ -70,11 +82,16 @@ app.use('/api/cg', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Unsupported CoinGecko endpoint path.' });
       return;
     }
-    const headers: Record<string, string> = { accept: 'application/json' };
-    if (COINGECKO_API_KEY) {
-      headers[CG_HEADER] = COINGECKO_API_KEY;
+    let upstream = await cgUpstream(subPath, COINGECKO_PLAN);
+    if (COINGECKO_API_KEY && planIsAutoDetected && (upstream.status === 401 || upstream.status === 403)) {
+      const other: CgPlan = COINGECKO_PLAN === 'pro' ? 'demo' : 'pro';
+      const retry = await cgUpstream(subPath, other);
+      if (retry.ok) {
+        COINGECKO_PLAN = other;
+        console.log(`CoinGecko key accepted on "${other}" plan; set COINGECKO_PLAN=${other} to skip auto-detect.`);
+        upstream = retry;
+      }
     }
-    const upstream = await fetch(CG_BASE + subPath, { headers });
     const body = await upstream.text();
     res.status(upstream.status).type('application/json').send(body);
   } catch (err) {
@@ -217,7 +234,7 @@ app.post('/api/swap', async (req: Request, res: Response) => {
 });
 
 async function startServer() {
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = process.env.NODE_ENV === 'production' || process.argv.includes('--prod');
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
