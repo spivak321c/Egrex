@@ -91,6 +91,14 @@ export function TokenInspector({
         connectedWallet ?? undefined,
       );
       setQuote(q);
+      if (connectedWallet && !q.transaction) {
+        setQuoteError(
+          q.errorMessage ||
+          (typeof q.errorCode === 'number'
+            ? 'Jupiter could not build this order (error ' + q.errorCode + '). Try a smaller amount or a different route.'
+            : 'Jupiter returned a price quote but no executable transaction.')
+        );
+      }
       setSwapStage('quoted');
     } catch (err) {
       setQuoteError(err instanceof Error ? err.message : 'Jupiter quote unavailable');
@@ -380,7 +388,7 @@ export function TokenInspector({
                   <button
                     type="button"
                     onClick={handleBuildAndSignSwap}
-                    disabled={swapStage === 'building' || swapStage === 'signing'}
+                    disabled={swapStage === 'building' || swapStage === 'signing' || !quote.transaction || !quote.requestId}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md bg-teal-600 text-white hover:bg-teal-500 disabled:opacity-50 cursor-pointer"
                   >
                     {swapStage === 'signing' ? 'Check Wallet…' : 'Execute Exit Swap'}{' '}
