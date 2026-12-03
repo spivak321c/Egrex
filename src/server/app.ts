@@ -239,6 +239,7 @@ app.post('/api/execute', async (req: Request, res: Response) => {
   const { signedTransaction, requestId, lastValidBlockHeight } = req.body ?? {};
   if (
     typeof signedTransaction !== 'string' ||
+    signedTransaction.length === 0 ||
     !BASE64_RE.test(signedTransaction) ||
     typeof requestId !== 'string' ||
     requestId.length < 8 ||
