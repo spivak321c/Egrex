@@ -1,0 +1,4 @@
+{
+  "name": "Egress",
+  "description": "Solana wallet exit-liquidity analyzer that estimates real sellable proceeds, safe trade size, and days to exit using pool depth."
+}
