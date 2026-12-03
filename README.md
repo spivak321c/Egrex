@@ -70,9 +70,9 @@ The frontend is built with Vite, while `api/[...path].ts` exposes the shared Exp
 
 1. In Vercel, open **Project → Settings → Environment Variables**.
 2. Add `COINGECKO_API_KEY` (Analyst/Pro key) and set `COINGECKO_PLAN=pro`. Do not prefix either variable with `VITE_`.
-3. Add `JUPITER_API_KEY` from the [Jupiter Developer Portal](https://developers.jup.ag/portal). Swap API v2 requires this key.
+3. (Optional) Add `JUPITER_API_KEY` from the [Jupiter Developer Portal](https://developers.jup.ag/portal). Keyless Swap API v2 works for prototyping at 0.5 requests/second; a free key raises the general API limit to 1 request/second and provides usage analytics. `/execute` has its own higher keyless limit.
 4. Select Production, Preview, and/or Development scopes as required, save, then create a new deployment. Vercel applies changed environment variables only to new deployments.
-5. Visit `/api/status`. It should report `coingeckoConfigured: true` and `jupiterConfigured: true`; it exposes no secret values.
+5. Visit `/api/status`. It should report `coingeckoConfigured: true`; `jupiterAuthMode` will be `keyless` or `keyed`. The endpoint exposes no secret values.
 
 For separate CoinGecko keys, use `COINGECKO_PRO_API_KEY` or `COINGECKO_DEMO_API_KEY`. See [Agent setup](docs/AGENT_SETUP.md) for the requested skills, Claude MCP servers, and SDK setup.
 
