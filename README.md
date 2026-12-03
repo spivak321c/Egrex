@@ -27,13 +27,13 @@ Wallets display `spot price × balance`. In long-tail Solana tokens and tokenize
    - Streams CoinGecko trending Solana pools and ranks tokens by **actual $10,000 exit slippage**, **2%-impact safe clip**, and **24h buy/sell order flow**, letting traders separate genuinely liquid venues from exit-liquidity traps.
 
 4. **Live Jupiter Route Verification & Non-Custodial Execution**
-   - Cross-checks mathematical pool estimates against real Jupiter aggregator quotes (`/api/quote`) and builds unsigned swap transactions (`/api/swap`) for connected Solana wallets.
+   - Cross-checks modeled impact against Jupiter Swap API v2 orders, lets the connected wallet sign the order, and sends the signed transaction to Jupiter's managed `/execute` endpoint.
 
 ---
 
 ## How CoinGecko API Is Used
 
-All CoinGecko requests are proxied server-side in `server.ts` so `COINGECKO_API_KEY` never reaches the browser:
+All CoinGecko requests are proxied server-side in `src/server/app.ts` through a Vercel Function at `api/[...path].ts`. The key is read from the server's `process.env` at request time and never reaches the browser:
 
 - `GET /onchain/networks/solana/tokens/multi/{mints}?include=top_pools` — Batch token pricing and pool reserves for wallet audits.
 - `GET /onchain/networks/solana/tokens/{mint}/pools?include=dex` — Full multi-pool fragmentation breakdown for split routing.
@@ -49,7 +49,7 @@ Data by [CoinGecko API](https://www.coingecko.com/en/api).
 ## Run Locally
 
 ```bash
-cp .env.example .env   # Add COINGECKO_API_KEY and COINGECKO_PLAN=pro|demo
+cp .env.example .env   # Add COINGECKO_API_KEY and JUPITER_API_KEY
 npm install
 npm test               # Runs unit tests for multi-pool split math & CLMM depth adjustments
 npm run dev            # Starts Express + Vite on http://localhost:3000
@@ -63,6 +63,18 @@ NODE_ENV=production npm start
 ```
 
 ---
+
+## Deploy to Vercel
+
+The frontend is built with Vite, while `api/[...path].ts` exposes the shared Express API routes as a Vercel Function.
+
+1. In Vercel, open **Project → Settings → Environment Variables**.
+2. Add `COINGECKO_API_KEY` (Analyst/Pro key) and set `COINGECKO_PLAN=pro`. Do not prefix either variable with `VITE_`.
+3. Add `JUPITER_API_KEY` from the [Jupiter Developer Portal](https://developers.jup.ag/portal). Swap API v2 requires this key.
+4. Select Production, Preview, and/or Development scopes as required, save, then create a new deployment. Vercel applies changed environment variables only to new deployments.
+5. Visit `/api/status`. It should report `coingeckoConfigured: true` and `jupiterConfigured: true`; it exposes no secret values.
+
+For separate CoinGecko keys, use `COINGECKO_PRO_API_KEY` or `COINGECKO_DEMO_API_KEY`. See [Agent setup](docs/AGENT_SETUP.md) for the requested skills, Claude MCP servers, and SDK setup.
 
 ## Honest Limits
 
