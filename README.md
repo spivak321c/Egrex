@@ -50,16 +50,16 @@ Data by [CoinGecko API](https://www.coingecko.com/en/api).
 
 ```bash
 cp .env.example .env   # Add COINGECKO_API_KEY and JUPITER_API_KEY
-npm install
-npm test               # Runs unit tests for multi-pool split math & CLMM depth adjustments
-npm run dev            # Starts Express + Vite on http://localhost:3000
+bun install
+bun run test               # Runs unit tests for multi-pool split math & CLMM depth adjustments
+bun run dev            # Starts Express + Vite on http://localhost:3000
 ```
 
 Production build & start:
 
 ```bash
-npm run build
-NODE_ENV=production npm start
+bun run build
+NODE_ENV=production bun run start
 ```
 
 ---
