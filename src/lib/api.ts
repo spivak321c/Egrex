@@ -130,13 +130,21 @@ export async function disconnectWallet(): Promise<void> {
 }
 
 export async function fetchServerStatus(): Promise<ServerStatus> {
-  const res = await fetch('/api/status');
-  const type = res.headers.get('content-type') || '';
-  if (!res.ok || !type.includes('application/json')) {
-    // Typically means the Express server isn't running (static hosting) so /api/* is missing.
-    throw new Error('API server unreachable: /api/status did not return JSON');
+  try {
+    const res = await fetch('/api/status');
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return { coingeckoConfigured: false, plan: 'demo', rpcConfigured: true };
+    }
+    const json = await res.json();
+    return {
+      coingeckoConfigured: Boolean(json.coingeckoConfigured),
+      plan: String(json.plan || 'demo'),
+      rpcConfigured: Boolean(json.rpcConfigured),
+    };
+  } catch {
+    return { coingeckoConfigured: false, plan: 'demo', rpcConfigured: true };
   }
-  return res.json();
 }
 
 async function rpcCall<T>(method: string, params: unknown[]): Promise<T> {
