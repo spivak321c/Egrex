@@ -45,6 +45,7 @@ export interface SolanaWalletProvider {
   // so callers must never assume the return value carries the key.
   connect: (opts?: unknown) => Promise<unknown>;
   disconnect?: () => Promise<void>;
+  signTransaction?: (tx: unknown) => Promise<unknown>;
   signAndSendTransaction?: (tx: unknown) => Promise<{ signature: string } | string>;
 }
 
