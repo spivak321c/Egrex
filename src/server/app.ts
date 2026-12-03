@@ -95,6 +95,7 @@ app.get('/api/status', (_req: Request, res: Response) => {
     coingeckoPlan: cg.plan,
     coingeckoKeySource: cg.apiKeySource,
     jupiterConfigured: Boolean(getJupiterApiKey()),
+    jupiterAuthMode: getJupiterApiKey() ? 'keyed' : 'keyless',
     rpcConfigured: Boolean(getRpcUrl()),
   });
 });
@@ -172,13 +173,6 @@ app.post('/api/rpc', async (req: Request, res: Response) => {
 
 app.get('/api/quote', async (req: Request, res: Response) => {
   const apiKey = getJupiterApiKey();
-  if (!apiKey) {
-    res.status(503).json({
-      error: 'JUPITER_API_KEY is not set. Add a Jupiter Developer Platform API key to the server environment to enable live quotes and swaps.',
-      code: 'JUPITER_KEY_MISSING',
-    });
-    return;
-  }
   const inputMint = String(req.query.inputMint || '');
   const outputMint = String(req.query.outputMint || '');
   const amount = String(req.query.amount || '');
@@ -206,8 +200,10 @@ app.get('/api/quote', async (req: Request, res: Response) => {
   if (taker) params.set('taker', taker);
   if (req.query.slippageBps !== undefined) params.set('slippageBps', String(slippageBps));
   try {
+    const headers: Record<string, string> = { accept: 'application/json' };
+    if (apiKey) headers['x-api-key'] = apiKey;
     const upstream = await fetch('https://api.jup.ag/swap/v2/order?' + params.toString(), {
-      headers: { accept: 'application/json', 'x-api-key': apiKey },
+      headers,
       signal: AbortSignal.timeout(20_000),
     });
     const body = await upstream.text();
@@ -232,10 +228,6 @@ app.get('/api/quote', async (req: Request, res: Response) => {
 
 app.post('/api/execute', async (req: Request, res: Response) => {
   const apiKey = getJupiterApiKey();
-  if (!apiKey) {
-    res.status(503).json({ error: 'JUPITER_API_KEY is not set on the server.', code: 'JUPITER_KEY_MISSING' });
-    return;
-  }
   const { signedTransaction, requestId, lastValidBlockHeight } = req.body ?? {};
   if (
     typeof signedTransaction !== 'string' ||
@@ -253,9 +245,14 @@ app.post('/api/execute', async (req: Request, res: Response) => {
     executeBody.lastValidBlockHeight = lastValidBlockHeight;
   }
   try {
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      accept: 'application/json',
+    };
+    if (apiKey) headers['x-api-key'] = apiKey;
     const upstream = await fetch('https://api.jup.ag/swap/v2/execute', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json', 'x-api-key': apiKey },
+      headers,
       body: JSON.stringify(executeBody),
       signal: AbortSignal.timeout(30_000),
     });
