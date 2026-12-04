@@ -44,7 +44,7 @@ export async function readJsonResponse<T>(response: Response, source: string): P
   try {
     return JSON.parse(body) as T;
   } catch {
-    const preview = body.replace(/\\s+/g, ' ').trim().slice(0, 160);
+    const preview = body.trim().split(String.fromCharCode(10)).join(' ').slice(0, 160);
     throw new Error(
       `${source} returned a non-JSON response (HTTP ${response.status}, ${contentType}). The request may have been rewritten to the frontend instead of reaching the API. Response: ${preview}`
     );
