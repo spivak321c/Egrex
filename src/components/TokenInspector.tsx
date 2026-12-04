@@ -4,7 +4,7 @@ import type { AnalyzedHolding, JupiterQuoteResponse, PoolSnapshot } from '../lib
 import { ImpactChart } from './ImpactChart.tsx';
 import { CopyAddress } from './CopyAddress.tsx';
 import { VersionedTransaction } from '@solana/web3.js';
-import { fetchJupiterQuote, fetchTokenPools, getWalletProvider, USDC_MINT } from '../lib/api.ts';
+import { fetchJupiterQuote, fetchTokenPools, getWalletProvider, readJsonResponse, USDC_MINT } from '../lib/api.ts';
 import {
   formatDays,
   formatPct,
@@ -151,9 +151,18 @@ export function TokenInspector({
           lastValidBlockHeight: quote.lastValidBlockHeight,
         }),
       });
-      const result = await res.json().catch(() => ({}));
+      const result = await readJsonResponse<Record<string, unknown>>(res, 'Jupiter execute endpoint');
+      const executionError =
+        typeof result.error === 'string'
+          ? result.error
+          : typeof result.errorMessage === 'string'
+            ? result.errorMessage
+            : null;
       if (!res.ok || result.status !== 'Success' || typeof result.signature !== 'string' || !result.signature) {
-        throw new Error(result.error || result.errorMessage || ('Jupiter execution failed (' + res.status + ', code ' + String(result.code ?? 'unknown') + ').'));
+        throw new Error(
+          executionError ||
+            ('Jupiter execution failed (' + res.status + ', code ' + String(result.code ?? 'unknown') + ').')
+        );
       }
       setTxSig(result.signature);
       setSwapStage('submitted');
