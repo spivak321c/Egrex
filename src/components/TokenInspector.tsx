@@ -88,8 +88,17 @@ export function TokenInspector({
         holding.amount,
         holding.decimals,
         Math.round(maxImpactPct * 100),
+        connectedWallet ?? undefined,
       );
       setQuote(q);
+      if (connectedWallet && !q.transaction) {
+        setQuoteError(
+          q.errorMessage ||
+          (typeof q.errorCode === 'number'
+            ? 'Jupiter could not build this order (error ' + q.errorCode + '). Try a smaller amount or a different route.'
+            : 'Jupiter returned a price quote but no executable transaction.')
+        );
+      }
       setSwapStage('quoted');
     } catch (err) {
       setQuoteError(err instanceof Error ? err.message : 'Jupiter quote unavailable');
@@ -102,34 +111,55 @@ export function TokenInspector({
   const handleBuildAndSignSwap = async () => {
     if (!quote || !connectedWallet) return;
     const provider = getWalletProvider();
-    if (!provider || !provider.signAndSendTransaction) {
+    if (!provider || !provider.signTransaction) {
       setSwapStage('error');
-      setExecError('Connected wallet does not support signAndSendTransaction in this browser.');
+      setExecError('This wallet does not expose signTransaction. Use Phantom, Solflare, or Backpack with transaction-signing support.');
+      return;
+    }
+    if (!quote.transaction || !quote.requestId) {
+      setSwapStage('error');
+      setExecError('This is a quote-only response. Verify the quote again after connecting your wallet so Jupiter can build an order for your address.');
       return;
     }
     setSwapStage('building');
     setExecError(null);
     try {
-      const res = await fetch('/api/swap', {
+      const bytes = Uint8Array.from(atob(quote.transaction), (c) => c.charCodeAt(0));
+      let tx: VersionedTransaction;
+      try {
+        tx = VersionedTransaction.deserialize(bytes);
+      } catch (err) {
+        throw new Error('Jupiter returned a transaction this app could not decode: ' + (err instanceof Error ? err.message : String(err)));
+      }
+
+      setSwapStage('signing');
+      const signed = await provider.signTransaction(tx) as { serialize?: () => Uint8Array } | null | undefined;
+      if (!signed || typeof signed.serialize !== 'function') {
+        throw new Error('The wallet did not return a serialized signed transaction. Reconnect the wallet and try again.');
+      }
+      const signedBytes = signed.serialize();
+      if (!(signedBytes instanceof Uint8Array) || signedBytes.length === 0) {
+        throw new Error('The wallet returned an empty signed transaction.');
+      }
+      const signedTransaction = btoa(Array.from(signedBytes, (byte) => String.fromCharCode(byte)).join(''));
+      const res = await fetch('/api/execute', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ quoteResponse: quote, userPublicKey: connectedWallet }),
+        body: JSON.stringify({
+          signedTransaction,
+          requestId: quote.requestId,
+          lastValidBlockHeight: quote.lastValidBlockHeight,
+        }),
       });
-      const json = await res.json();
-      if (!res.ok || !json.swapTransaction) {
-        throw new Error(json.error || 'Failed to build swap transaction');
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok || result.status !== 'Success' || typeof result.signature !== 'string' || !result.signature) {
+        throw new Error(result.error || result.errorMessage || ('Jupiter execution failed (' + res.status + ', code ' + String(result.code ?? 'unknown') + ').'));
       }
-      const bytes = Uint8Array.from(atob(json.swapTransaction), (c) => c.charCodeAt(0));
-      // Wallets expect a transaction object, not raw bytes
-      const tx = VersionedTransaction.deserialize(bytes);
-      setSwapStage('signing');
-      const sent = await provider.signAndSendTransaction(tx);
-      // Phantom/Backpack return { signature }; Solflare returns the signature string
-      setTxSig(typeof sent === 'string' ? sent : sent.signature);
+      setTxSig(result.signature);
       setSwapStage('submitted');
     } catch (err) {
       setSwapStage('error');
-      setExecError(err instanceof Error ? err.message : 'Swap cancelled or rejected');
+      setExecError(err instanceof Error ? err.message : 'Wallet signing or Jupiter execution failed');
     }
   };
 
@@ -327,8 +357,8 @@ export function TokenInspector({
                 <span className="font-mono text-teal-700 dark:text-teal-400">
                   {jupOutUsd !== null ? `${formatUsd(jupOutUsd)} USDC` : `${quote.outAmount} units`}
                 </span>{' '}
-                ({(Number(quote.priceImpactPct) * 100).toFixed(2)}% quoted impact,{' '}
-                {(quote.slippageBps / 100).toFixed(1)}% max slippage).
+                ({Number(quote.priceImpact ?? (Number(quote.priceImpactPct) * 100)).toFixed(2)}% quoted impact,{' '}
+                {((quote.slippageBps ?? 0) / 100).toFixed(1)}% max slippage).
               </div>
 
               <div className="grid grid-cols-3 gap-4 text-xs font-mono">
@@ -358,7 +388,7 @@ export function TokenInspector({
                   <button
                     type="button"
                     onClick={handleBuildAndSignSwap}
-                    disabled={swapStage === 'building' || swapStage === 'signing'}
+                    disabled={swapStage === 'building' || swapStage === 'signing' || !quote.transaction || !quote.requestId}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md bg-teal-600 text-white hover:bg-teal-500 disabled:opacity-50 cursor-pointer"
                   >
                     {swapStage === 'signing' ? 'Check Wallet…' : 'Execute Exit Swap'}{' '}

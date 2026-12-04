@@ -149,10 +149,18 @@ export interface JupiterQuoteResponse {
   inAmount: string;
   outputMint: string;
   outAmount: string;
-  otherAmountThreshold: string;
-  swapMode: string;
-  slippageBps: number;
-  priceImpactPct: string;
+  otherAmountThreshold?: string;
+  swapMode?: string;
+  slippageBps?: number;
+  priceImpactPct?: string;
+  priceImpact?: number;
+  transaction?: string | null;
+  requestId?: string;
+  lastValidBlockHeight?: string;
+  transactionVersion?: number;
+  router?: string;
+  errorCode?: number;
+  errorMessage?: string;
   routePlan?: Array<{
     swapInfo?: {
       ammKey?: string;
@@ -163,5 +171,7 @@ export interface JupiterQuoteResponse {
       outAmount?: string;
     };
     percent?: number;
+    bps?: number;
+    usdValue?: number;
   }>;
 }

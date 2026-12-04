@@ -25,6 +25,8 @@ export interface ServerStatus {
   coingeckoConfigured: boolean;
   plan: string;
   rpcConfigured: boolean;
+  jupiterConfigured: boolean;
+  coingeckoKeySource?: string;
 }
 
 export interface RawBalance {
@@ -43,6 +45,7 @@ export interface SolanaWalletProvider {
   // so callers must never assume the return value carries the key.
   connect: (opts?: unknown) => Promise<unknown>;
   disconnect?: () => Promise<void>;
+  signTransaction?: (tx: unknown) => Promise<unknown>;
   signAndSendTransaction?: (tx: unknown) => Promise<{ signature: string } | string>;
 }
 
@@ -81,10 +84,21 @@ export function getWalletProvider(): SolanaWalletProvider | null {
 }
 
 function keyToString(k: unknown): string | null {
-  if (!k) return null;
-  const obj = k as { toBase58?: () => string; toString?: () => string };
-  const str = typeof obj.toBase58 === 'function' ? obj.toBase58() : obj.toString?.();
-  return typeof str === 'string' && BASE58_ADDR_RE.test(str) ? str : null;
+  if (typeof k === 'string') return BASE58_ADDR_RE.test(k) ? k : null;
+  if (!k || (typeof k !== 'object' && typeof k !== 'function')) return null;
+  try {
+    const obj = k as { toBase58?: unknown; toString?: unknown };
+    const str =
+      typeof obj.toBase58 === 'function'
+        ? (obj.toBase58 as () => unknown)()
+        : typeof obj.toString === 'function'
+          ? (obj.toString as () => unknown)()
+          : null;
+    return typeof str === 'string' && BASE58_ADDR_RE.test(str) ? str : null;
+  } catch {
+    // Wallet extensions can expose partially initialized public-key objects.
+    return null;
+  }
 }
 
 const BASE58_ADDR_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -134,16 +148,18 @@ export async function fetchServerStatus(): Promise<ServerStatus> {
     const res = await fetch('/api/status');
     const contentType = res.headers.get('content-type') || '';
     if (!res.ok || !contentType.includes('application/json')) {
-      return { coingeckoConfigured: false, plan: 'demo', rpcConfigured: true };
+      return { coingeckoConfigured: false, plan: 'demo', rpcConfigured: true, jupiterConfigured: false };
     }
     const json = await res.json();
     return {
       coingeckoConfigured: Boolean(json.coingeckoConfigured),
-      plan: String(json.plan || 'demo'),
+      plan: String(json.coingeckoPlan || json.plan || 'demo'),
       rpcConfigured: Boolean(json.rpcConfigured),
+      jupiterConfigured: Boolean(json.jupiterConfigured),
+      coingeckoKeySource: typeof json.coingeckoKeySource === 'string' ? json.coingeckoKeySource : undefined,
     };
   } catch {
-    return { coingeckoConfigured: false, plan: 'demo', rpcConfigured: true };
+    return { coingeckoConfigured: false, plan: 'demo', rpcConfigured: true, jupiterConfigured: false };
   }
 }
 
@@ -163,6 +179,7 @@ async function rpcCall<T>(method: string, params: unknown[]): Promise<T> {
 async function cgFetch<T>(path: string): Promise<T> {
   const res = await fetch(`/api/cg${path}`);
   if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
     if (res.status === 401 || res.status === 403) {
       throw new Error(
         'CoinGecko returned unauthorized (401/403). Check COINGECKO_API_KEY and COINGECKO_PLAN (pro = Analyst/paid key, demo = free Demo key).',
@@ -171,7 +188,7 @@ async function cgFetch<T>(path: string): Promise<T> {
     if (res.status === 429) {
       throw new Error('CoinGecko rate limit reached (429). Wait a few seconds and retry.');
     }
-    throw new Error(`CoinGecko API returned HTTP ${res.status}`);
+    throw new Error(payload?.error || `CoinGecko API returned HTTP ${res.status}`);
   }
   return res.json() as Promise<T>;
 }
@@ -496,19 +513,37 @@ export async function fetchJupiterQuote(
   uiAmount: number,
   decimals: number,
   slippageBps = 200,
+  takerAddress?: string,
 ): Promise<JupiterQuoteResponse> {
+  if (!Number.isFinite(uiAmount) || uiAmount <= 0) {
+    throw new Error('Swap amount must be a finite positive number.');
+  }
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18) {
+    throw new Error('Token decimals must be an integer between 0 and 18.');
+  }
+  if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > 5000) {
+    throw new Error('Slippage must be an integer between 0 and 5000 basis points.');
+  }
+
+  const scaledAmount = Math.floor(uiAmount * Math.pow(10, decimals));
+  if (!Number.isSafeInteger(scaledAmount) || scaledAmount < 1) {
+    throw new Error('Token amount is outside the safely representable range. Reduce the amount or use a token with fewer decimals.');
+  }
+
   const outputMint = inputMint === USDC_MINT ? SOL_MINT : USDC_MINT;
-  const rawAmount = BigInt(Math.max(1, Math.floor(uiAmount * Math.pow(10, decimals))));
-  const qs = new URLSearchParams({
+  const rawAmount = BigInt(scaledAmount);
+  const params = new URLSearchParams({
     inputMint,
     outputMint,
     amount: rawAmount.toString(),
     slippageBps: String(slippageBps),
   });
-  const res = await fetch(`/api/quote?${qs.toString()}`);
-  const json = await res.json();
+  if (takerAddress) params.set('taker', takerAddress);
+
+  const res = await fetch(`/api/quote?${params.toString()}`);
+  const json = await res.json().catch(() => ({}));
   if (!res.ok || json.error) {
-    throw new Error(json.error || `Jupiter quote failed (${res.status})`);
+    throw new Error(json.error || `Jupiter order failed (${res.status})`);
   }
   return json as JupiterQuoteResponse;
 }

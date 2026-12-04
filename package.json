@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Egress — Liquidity-Aware Execution & Exit Terminal for Solana Long-Tail Markets",
   "scripts": {
-    "dev": "tsx server.ts",
-    "start": "tsx server.ts --prod",
+    "dev": "tsx dev-server.ts",
+    "start": "tsx dev-server.ts --prod",
     "build": "vite build",
     "lint": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/egressMath.test.ts"
