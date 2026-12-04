@@ -24,6 +24,7 @@ export function App() {
   const [dark, setDark] = useState<boolean>(false);
 
   const [coingeckoConfigured, setCoingeckoConfigured] = useState(true);
+  const [serverStatusError, setServerStatusError] = useState<string | null>(null);
   const [connectedWallet, setConnectedWallet] = useState<string | null>(null);
   const [walletInput, setWalletInput] = useState('');
   const [auditLoading, setAuditLoading] = useState(false);
@@ -38,12 +39,10 @@ export function App() {
   }, [dark]);
 
   useEffect(() => {
-    fetchServerStatus()
-      .then((s) => setCoingeckoConfigured(s.coingeckoConfigured))
-      .catch((err) => {
-        console.warn('[egress] status check failed:', err);
-        setCoingeckoConfigured(false);
-      });
+    fetchServerStatus().then((status) => {
+      setCoingeckoConfigured(status.coingeckoConfigured);
+      setServerStatusError(status.statusError || null);
+    });
   }, []);
 
   const runWalletAudit = async (address: string) => {
@@ -132,6 +131,7 @@ export function App() {
             audit={auditResult}
             isBenchmark={isBenchmark}
             coingeckoConfigured={coingeckoConfigured}
+            serverStatusError={serverStatusError}
             onSelectHolding={setSelectedHolding}
           />
         )}
