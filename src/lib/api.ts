@@ -27,6 +27,28 @@ export interface ServerStatus {
   rpcConfigured: boolean;
   jupiterConfigured: boolean;
   coingeckoKeySource?: string;
+  statusError?: string;
+}
+
+/** Parse API responses without leaking JSON.parse's empty-body/HTML errors. */
+export async function readJsonResponse<T>(response: Response, source: string): Promise<T> {
+  const body = await response.text();
+  const contentType = response.headers.get('content-type') || 'unknown content type';
+
+  if (!body.trim()) {
+    throw new Error(
+      `${source} returned an empty response (HTTP ${response.status}, ${contentType}). Check that Vercel routes /api/* to the Egress API function.`
+    );
+  }
+
+  try {
+    return JSON.parse(body) as T;
+  } catch {
+    const preview = body.replace(/\\s+/g, ' ').trim().slice(0, 160);
+    throw new Error(
+      `${source} returned a non-JSON response (HTTP ${response.status}, ${contentType}). The request may have been rewritten to the frontend instead of reaching the API. Response: ${preview}`
+    );
+  }
 }
 
 export interface RawBalance {
@@ -145,12 +167,16 @@ export async function disconnectWallet(): Promise<void> {
 
 export async function fetchServerStatus(): Promise<ServerStatus> {
   try {
-    const res = await fetch('/api/status');
-    const contentType = res.headers.get('content-type') || '';
-    if (!res.ok || !contentType.includes('application/json')) {
-      return { coingeckoConfigured: false, plan: 'demo', rpcConfigured: true, jupiterConfigured: false };
+    const res = await fetch('/api/status', {
+      headers: { accept: 'application/json' },
+      cache: 'no-store',
+    });
+    const json = await readJsonResponse<Record<string, unknown>>(res, 'Egress API status endpoint');
+    if (!res.ok) {
+      throw new Error(
+        typeof json.error === 'string' ? json.error : `Egress API status failed with HTTP ${res.status}.`
+      );
     }
-    const json = await res.json();
     return {
       coingeckoConfigured: Boolean(json.coingeckoConfigured),
       plan: String(json.coingeckoPlan || json.plan || 'demo'),
@@ -158,8 +184,14 @@ export async function fetchServerStatus(): Promise<ServerStatus> {
       jupiterConfigured: Boolean(json.jupiterConfigured),
       coingeckoKeySource: typeof json.coingeckoKeySource === 'string' ? json.coingeckoKeySource : undefined,
     };
-  } catch {
-    return { coingeckoConfigured: false, plan: 'demo', rpcConfigured: true, jupiterConfigured: false };
+  } catch (error) {
+    return {
+      coingeckoConfigured: false,
+      plan: 'demo',
+      rpcConfigured: true,
+      jupiterConfigured: false,
+      statusError: error instanceof Error ? error.message : 'Could not read Egress API status.',
+    };
   }
 }
 
@@ -169,17 +201,24 @@ async function rpcCall<T>(method: string, params: unknown[]): Promise<T> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   });
-  const json = await res.json();
+  const json = await readJsonResponse<{ result?: T; error?: { message?: string } | string }>(
+    res,
+    'Solana RPC endpoint'
+  );
   if (!res.ok || json.error) {
-    throw new Error(`Solana RPC: ${json?.error?.message || json?.error || res.statusText}`);
+    throw new Error(`Solana RPC: ${typeof json.error === 'string' ? json.error : json.error?.message || res.statusText}`);
   }
   return json.result as T;
 }
 
 async function cgFetch<T>(path: string): Promise<T> {
   const res = await fetch(`/api/cg${path}`);
+  const payload = await readJsonResponse<unknown>(res, 'CoinGecko API proxy');
   if (!res.ok) {
-    const payload = await res.json().catch(() => ({}));
+    const apiError =
+      payload && typeof payload === 'object' && 'error' in payload
+        ? String((payload as { error?: unknown }).error || '')
+        : '';
     if (res.status === 401 || res.status === 403) {
       throw new Error(
         'CoinGecko returned unauthorized (401/403). Check COINGECKO_API_KEY and COINGECKO_PLAN (pro = Analyst/paid key, demo = free Demo key).',
@@ -188,9 +227,9 @@ async function cgFetch<T>(path: string): Promise<T> {
     if (res.status === 429) {
       throw new Error('CoinGecko rate limit reached (429). Wait a few seconds and retry.');
     }
-    throw new Error(payload?.error || `CoinGecko API returned HTTP ${res.status}`);
+    throw new Error(apiError || `CoinGecko API returned HTTP ${res.status}`);
   }
-  return res.json() as Promise<T>;
+  return payload as T;
 }
 
 export async function fetchWalletBalances(ownerAddress: string): Promise<RawBalance[]> {
@@ -541,9 +580,9 @@ export async function fetchJupiterQuote(
   if (takerAddress) params.set('taker', takerAddress);
 
   const res = await fetch(`/api/quote?${params.toString()}`);
-  const json = await res.json().catch(() => ({}));
+  const json = await readJsonResponse<Record<string, unknown>>(res, 'Jupiter order endpoint');
   if (!res.ok || json.error) {
-    throw new Error(json.error || `Jupiter order failed (${res.status})`);
+    throw new Error(String(json.error || `Jupiter order failed (${res.status})`));
   }
   return json as JupiterQuoteResponse;
 }
