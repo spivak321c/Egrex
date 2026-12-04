@@ -9,7 +9,7 @@
     "start": "tsx dev-server.ts --prod",
     "build": "vite build",
     "lint": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/egressMath.test.ts"
+    "test": "node --experimental-strip-types --test tests/egressMath.test.ts tests/apiResponse.test.ts"
   },
   "engines": {
     "node": ">=22"
