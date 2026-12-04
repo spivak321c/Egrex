@@ -134,6 +134,19 @@ app.use('/api/cg', async (req: Request, res: Response) => {
       }
     }
     const body = await upstream.text();
+    if (!body.trim()) {
+      res.status(502).json({ error: `CoinGecko returned an empty response (HTTP ${upstream.status}).` });
+      return;
+    }
+    try {
+      JSON.parse(body);
+    } catch {
+      res.status(502).json({
+        error: `CoinGecko returned a non-JSON response (HTTP ${upstream.status}).`,
+        details: body.slice(0, 180),
+      });
+      return;
+    }
     res.status(upstream.status).type('application/json').send(body);
   } catch (err) {
     res.status(502).json({
@@ -163,6 +176,19 @@ app.post('/api/rpc', async (req: Request, res: Response) => {
       signal: AbortSignal.timeout(20_000),
     });
     const body = await upstream.text();
+    if (!body.trim()) {
+      res.status(502).json({ error: `Solana RPC returned an empty response (HTTP ${upstream.status}).` });
+      return;
+    }
+    try {
+      JSON.parse(body);
+    } catch {
+      res.status(502).json({
+        error: `Solana RPC returned a non-JSON response (HTTP ${upstream.status}).`,
+        details: body.slice(0, 180),
+      });
+      return;
+    }
     res.status(upstream.status).type('application/json').send(body);
   } catch (err) {
     res.status(502).json({
