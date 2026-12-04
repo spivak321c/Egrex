@@ -14,6 +14,7 @@ interface WalletAuditViewProps {
   audit: PortfolioAuditResult | null;
   isBenchmark: boolean;
   coingeckoConfigured: boolean;
+  serverStatusError: string | null;
   onSelectHolding: (h: AnalyzedHolding) => void;
 }
 
@@ -51,6 +52,7 @@ export function WalletAuditView({
   audit,
   isBenchmark,
   coingeckoConfigured,
+  serverStatusError,
   onSelectHolding,
 }: WalletAuditViewProps) {
   const [filterMode, setFilterMode] = useState<FilterMode>('ALL');
@@ -201,14 +203,18 @@ export function WalletAuditView({
           </div>
         </form>
 
-        {!coingeckoConfigured && (
-          <p className="text-xs text-amber-700 dark:text-amber-400">
-            Live CoinGecko data is unavailable: either COINGECKO_API_KEY is not set in the server
-            environment (set it in your host&apos;s env vars and redeploy; .env is not deployed), or the
-            /api server is not running (static hosting). Click Benchmark to inspect the
-            deterministic multi-pool solver offline.
+        {serverStatusError ? (
+          <p className="text-xs text-rose-700 dark:text-rose-400">
+            Egress could not verify its API configuration: {serverStatusError}
           </p>
-        )}
+        ) : !coingeckoConfigured ? (
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            Live CoinGecko data is unavailable because the Egress API reports no server-side
+            CoinGecko key. Set COINGECKO_API_KEY (or a plan-specific key) in Vercel Environment
+            Variables, then redeploy. Click Benchmark to inspect the deterministic multi-pool
+            solver offline.
+          </p>
+        ) : null}
 
         {error && (
           <div className="p-3.5 text-sm rounded-md border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300">
